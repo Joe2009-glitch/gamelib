@@ -45,6 +45,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.palette.graphics.Palette
 import java.util.Calendar
 import kotlin.math.*
+import kotlin.random.Random
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -57,7 +58,7 @@ data class Game(val pkg: String, val name: String, val icon: Bitmap, val color: 
 
 class Act(
     val select: (Int) -> Unit, val launch: (Int) -> Unit, val menu: (Int) -> Unit,
-    val add: () -> Unit, val settings: () -> Unit
+    val add: () -> Unit, val settings: () -> Unit, val random: () -> Unit
 )
 
 class Store(ctx: Context) {
@@ -70,6 +71,7 @@ class Store(ctx: Context) {
         set(v) { p.edit().putString("layout", v).apply() }
     var overlay: Boolean get() = p.getBoolean("overlay", false); set(v) { p.edit().putBoolean("overlay", v).apply() }
     var adaptive: Boolean get() = p.getBoolean("adaptive", true); set(v) { p.edit().putBoolean("adaptive", v).apply() }
+    var wiiDark: Boolean get() = p.getBoolean("wiidark", false); set(v) { p.edit().putBoolean("wiidark", v).apply() }
     var wall: String? get() = p.getString("wall", null); set(v) { p.edit().putString("wall", v).apply() }
     fun cover(pkg: String): String? = p.getString("cover_$pkg", null)
     fun setCover(pkg: String, v: String?) { p.edit().putString("cover_$pkg", v).apply() }
@@ -121,6 +123,7 @@ fun App() {
     var layout by remember { mutableStateOf(store.layout) }
     var overlay by remember { mutableStateOf(store.overlay) }
     var adaptive by remember { mutableStateOf(store.adaptive) }
+    var wiiDark by remember { mutableStateOf(store.wiiDark) }
     var wall by remember { mutableStateOf(store.wall) }
     var sel by remember { mutableIntStateOf(0) }
     var screen by remember { mutableStateOf("home") }
@@ -160,7 +163,8 @@ fun App() {
     val act = Act(
         select = { sel = it }, launch = { sel = it; items.getOrNull(it)?.let(::doLaunch) },
         menu = { items.getOrNull(it)?.let { g -> menuFor = g } },
-        add = { screen = "add" }, settings = { screen = "settings" })
+        add = { screen = "add" }, settings = { screen = "settings" },
+        random = { if (n > 1) { var r = Random.nextInt(n - 1); if (r >= cur) r++; sel = r } })
 
     val wallPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -179,7 +183,7 @@ fun App() {
     val fr = remember { FocusRequester() }
     LaunchedEffect(screen) { if (screen == "home") runCatching { fr.requestFocus() } }
 
-    val light = layout != "bigpicture"
+    val light = layout != "bigpicture" && !wiiDark
     Box(Modifier.fillMaxSize().background(if (light) Color(0xFFEFF3F6) else Color(0xFF101018))
         .focusRequester(fr).focusable()
         .onPreviewKeyEvent { e ->
@@ -189,6 +193,7 @@ fun App() {
                 Key.DirectionLeft, Key.DirectionUp -> { sel = max(cur - 1, 0); true }
                 Key.ButtonA, Key.Enter, Key.DirectionCenter -> { act.launch(cur); true }
                 Key.ButtonY -> { act.menu(cur); true }
+                Key.ButtonX -> { act.random(); true }
                 Key.ButtonStart -> { screen = "settings"; true }
                 else -> false
             }
@@ -201,19 +206,20 @@ fun App() {
 
         when (screen) {
             "add" -> AddScreen(games, { p -> games = if (p in games) games - p else games + p; store.games = games }, { screen = "home" })
-            "settings" -> SettingsScreen(layout, overlay, adaptive, wall != null,
+            "settings" -> SettingsScreen(layout, overlay, adaptive, wiiDark, wall != null,
                 { layout = it; store.layout = it },
                 { v -> overlay = v; store.overlay = v
                     if (v && !Settings.canDrawOverlays(ctx)) ctx.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}"))) },
                 { adaptive = it; store.adaptive = it },
+                { wiiDark = it; store.wiiDark = it },
                 { wallPicker.launch(arrayOf("image/*")) },
                 { wall = null; store.wall = null },
                 { screen = "home" })
             else -> Box(Modifier.fillMaxSize().safeDrawingPadding()) {
                 if (n == 0) EmptyHome(act, light)
                 else when (layout) {
-                    "wiicar" -> WiiCarousel(items, cur, act)
-                    "wiigrid" -> WiiGrid(items, cur, act)
+                    "wiicar" -> WiiCarousel(items, cur, act, wiiDark)
+                    "wiigrid" -> WiiGrid(items, cur, act, wiiDark)
                     else -> SteamView(items, cur, act)
                 }
             }
@@ -317,6 +323,7 @@ fun SteamView(items: List<Game>, cur: Int, a: Act) {
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             BigBtn("☰  Réglages", a.settings, bg = Color.Transparent)
             Spacer(Modifier.weight(1f))
+            BigBtn("🎲  Aléatoire", a.random, bg = Color.Transparent)
             BigBtn("⋯  Options", { a.menu(cur) }, bg = Color.Transparent)
             BigBtn("＋  Ajouter", a.add, bg = Color.Transparent)
             BigBtn("Ⓐ  Lancer", { a.launch(cur) }, bg = Color(0x5522C55E))
@@ -326,21 +333,25 @@ fun SteamView(items: List<Game>, cur: Int, a: Act) {
 
 /* ---------- Style Wii : barre du bas ---------- */
 @Composable
-fun WiiBar(title: String, subtitle: String, a: Act, modifier: Modifier = Modifier) {
+fun WiiBar(title: String, subtitle: String, a: Act, dark: Boolean, modifier: Modifier = Modifier) {
+    val txt = if (dark) Color.White else WII_TEXT
+    val btn = if (dark) Color(0xFF1E2630) else Color.White
     var time by remember { mutableStateOf(clock()) }
     LaunchedEffect(Unit) { while (true) { time = clock(); delay(15000) } }
     Box(modifier.fillMaxWidth().height(104.dp)
         .clip(RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp))
-        .background(Brush.verticalGradient(listOf(Color.White, Color(0xFFD3DBE3))))) {
+        .background(Brush.verticalGradient(if (dark) listOf(Color(0xFF2B3542), Color(0xFF151B23)) else listOf(Color.White, Color(0xFFD3DBE3))))) {
         Row(Modifier.fillMaxSize().padding(horizontal = 28.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween) {
-            RoundBtn("⚙", a.settings, 72.dp, Color.White, WII_TEXT, WII_BLUE)
+            RoundBtn("⚙", a.settings, 72.dp, btn, txt, WII_BLUE)
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f).padding(horizontal = 8.dp)) {
-                Text(time, color = WII_TEXT, fontSize = 30.sp, fontWeight = FontWeight.Light)
-                Text(title, color = WII_TEXT, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(subtitle, color = WII_TEXT.copy(alpha = .7f), fontSize = 11.sp)
+                Text(time, color = txt, fontSize = 30.sp, fontWeight = FontWeight.Light)
+                Text(title, color = txt, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, color = txt.copy(alpha = .7f), fontSize = 11.sp)
             }
-            RoundBtn("＋", a.add, 72.dp, Color.White, WII_TEXT, WII_BLUE)
+            RoundBtn("🎲", a.random, 56.dp, btn, txt, WII_BLUE)
+            Spacer(Modifier.width(12.dp))
+            RoundBtn("＋", a.add, 72.dp, btn, txt, WII_BLUE)
         }
     }
 }
@@ -354,7 +365,7 @@ fun Arrow(glyph: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
 
 /* ---------- Style Wii : carrousel de jaquettes ---------- */
 @Composable
-fun WiiCarousel(items: List<Game>, cur: Int, a: Act) {
+fun WiiCarousel(items: List<Game>, cur: Int, a: Act, dark: Boolean) {
     val n = items.size
     val curS = rememberUpdatedState(cur)
     Column(Modifier.fillMaxSize()) {
@@ -372,7 +383,7 @@ fun WiiCarousel(items: List<Game>, cur: Int, a: Act) {
             Arrow("◀", { a.select(max(cur - 1, 0)) }, Modifier.align(Alignment.CenterStart))
             Arrow("▶", { a.select(min(cur + 1, n - 1)) }, Modifier.align(Alignment.CenterEnd))
         }
-        WiiBar(items[cur].name, "Jeux : $n  •  ${cur + 1}/$n", a)
+        WiiBar(items[cur].name, "Jeux : $n  •  ${cur + 1}/$n", a, dark)
     }
 }
 
@@ -394,7 +405,7 @@ fun BoxScope.WiiCard(g: Game, i: Int, d: Int, a: Act) {
 
 /* ---------- Style Wii : grille de jaquettes avec pages ---------- */
 @Composable
-fun WiiGrid(items: List<Game>, cur: Int, a: Act) {
+fun WiiGrid(items: List<Game>, cur: Int, a: Act, dark: Boolean) {
     val n = items.size
     Column(Modifier.fillMaxSize()) {
         var pageInfo by remember { mutableStateOf("") }
@@ -423,7 +434,7 @@ fun WiiGrid(items: List<Game>, cur: Int, a: Act) {
                 Arrow("▶", { a.select(min(page + 1, pages - 1) * per) })
             }
         }
-        WiiBar(items[cur].name, pageInfo, a)
+        WiiBar(items[cur].name, pageInfo, a, dark)
     }
 }
 
@@ -485,8 +496,8 @@ fun SwitchRow(text: String, value: Boolean, onChange: (Boolean) -> Unit) {
 }
 
 @Composable
-fun SettingsScreen(layout: String, overlay: Boolean, adaptive: Boolean, hasWall: Boolean,
-                   onLayout: (String) -> Unit, onOverlay: (Boolean) -> Unit, onAdaptive: (Boolean) -> Unit,
+fun SettingsScreen(layout: String, overlay: Boolean, adaptive: Boolean, wiiDark: Boolean, hasWall: Boolean,
+                   onLayout: (String) -> Unit, onOverlay: (Boolean) -> Unit, onAdaptive: (Boolean) -> Unit, onWiiDark: (Boolean) -> Unit,
                    onPickWall: () -> Unit, onClearWall: () -> Unit, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize().background(PANEL).safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -498,6 +509,7 @@ fun SettingsScreen(layout: String, overlay: Boolean, adaptive: Boolean, hasWall:
         Text("Options", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         SwitchRow("Stats en direct pendant le jeu (RAM, température…)", overlay, onOverlay)
         SwitchRow("Fond adaptatif aux couleurs de l'icône", adaptive, onAdaptive)
+        SwitchRow("Mode sombre (styles Wii)", wiiDark, onWiiDark)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             BigBtn("Choisir un fond d'écran", onPickWall)
             if (hasWall) BigBtn("Retirer le fond", onClearWall)
