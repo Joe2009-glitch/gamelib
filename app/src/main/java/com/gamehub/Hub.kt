@@ -67,7 +67,7 @@ class Hub(val ctx: Context) {
     }
 
     fun select(i: Int) { sel = i }
-    fun setTab(t: Int) { tab = t; sel = 0 }
+    fun applyTab(t: Int) { tab = t; sel = 0 }
     fun isFav(pkg: String) = pkg in favs
     fun toggleFav(g: Game) { favs = if (g.pkg in favs) favs - g.pkg else favs + g.pkg; store.favs = favs }
 
@@ -109,7 +109,7 @@ class Hub(val ctx: Context) {
     }
 
     fun back() {
-        if (screen != "home") screen = "home" else if (tab != 0) setTab(0)
+        if (screen != "home") screen = "home" else if (tab != 0) applyTab(0)
     }
 
     fun goTo(g: Game) { tab = 0; sel = all.indexOf(g).coerceAtLeast(0); screen = "home" }
@@ -121,13 +121,13 @@ class Hub(val ctx: Context) {
     }
     fun setCover(pkg: String, uri: String?) { store.setCover(pkg, uri); coverVer++ }
 
-    fun setLayout(v: String) { layout = v; store.layout = v }
-    fun setAdaptive(v: Boolean) { adaptive = v; store.adaptive = v }
-    fun setWiiDark(v: Boolean) { wiiDark = v; store.wiiDark = v }
-    fun setStrength(v: Float) { strength = v; store.strength = v }
-    fun setWheelCount(v: Int) { wheelCount = v; store.wheelCount = v }
-    fun setWall(v: String?) { wall = v; store.wall = v }
-    fun setOverlay(v: Boolean) {
+    fun applyLayout(v: String) { layout = v; store.layout = v }
+    fun applyAdaptive(v: Boolean) { adaptive = v; store.adaptive = v }
+    fun applyWiiDark(v: Boolean) { wiiDark = v; store.wiiDark = v }
+    fun applyStrength(v: Float) { strength = v; store.strength = v }
+    fun applyWheelCount(v: Int) { wheelCount = v; store.wheelCount = v }
+    fun applyWall(v: String?) { wall = v; store.wall = v }
+    fun applyOverlay(v: Boolean) {
         overlay = v; store.overlay = v
         if (v && !Settings.canDrawOverlays(ctx))
             ctx.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -143,8 +143,8 @@ class Hub(val ctx: Context) {
             Key.ButtonB -> { back(); true }
             Key.ButtonX -> { random(); true }
             Key.ButtonY -> { optionsCur(); true }
-            Key.ButtonL1 -> { setTab((tab + 2) % 3); true }
-            Key.ButtonR1 -> { setTab((tab + 1) % 3); true }
+            Key.ButtonL1 -> { applyTab((tab + 2) % 3); true }
+            Key.ButtonR1 -> { applyTab((tab + 1) % 3); true }
             Key.ButtonStart -> { mainMenu = true; true }
             else -> false
         }

@@ -107,20 +107,20 @@ fun SettingsScreen(hub: Hub, onPickWall: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         BackBtn({ hub.screen = "home" })
         Text("Interface", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-        OptionRow("Steam (Big Picture / Deck)", "Grande carte, onglets, barre de boutons", hub.layout == "bigpicture") { hub.setLayout("bigpicture") }
-        OptionRow("Roue (demi-cercle)", "Le jeu sélectionné est toujours en haut", hub.layout == "wheel") { hub.setLayout("wheel") }
-        OptionRow("Wii – carrousel", "Jaquettes inclinées, barre Wii", hub.layout == "wiicar") { hub.setLayout("wiicar") }
-        OptionRow("Wii – grille", "Pages de jaquettes, lancement en un toucher", hub.layout == "wiigrid") { hub.setLayout("wiigrid") }
+        OptionRow("Steam (Big Picture / Deck)", "Grande carte, onglets, barre de boutons", hub.layout == "bigpicture") { hub.applyLayout("bigpicture") }
+        OptionRow("Roue (demi-cercle)", "Le jeu sélectionné est toujours en haut", hub.layout == "wheel") { hub.applyLayout("wheel") }
+        OptionRow("Wii – carrousel", "Jaquettes inclinées, barre Wii", hub.layout == "wiicar") { hub.applyLayout("wiicar") }
+        OptionRow("Wii – grille", "Pages de jaquettes, lancement en un toucher", hub.layout == "wiigrid") { hub.applyLayout("wiigrid") }
 
         Text("Apparence", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-        SwitchRow("Mode sombre (styles Wii)", hub.wiiDark) { hub.setWiiDark(it) }
-        SwitchRow("Fond adaptatif aux couleurs de l'icône", hub.adaptive) { hub.setAdaptive(it) }
+        SwitchRow("Mode sombre (styles Wii)", hub.wiiDark) { hub.applyWiiDark(it) }
+        SwitchRow("Fond adaptatif aux couleurs de l'icône", hub.adaptive) { hub.applyAdaptive(it) }
         Text("Intensité de la couleur du fond : ${(hub.strength * 100).toInt()} %", color = Color.White)
-        Slider(hub.strength, { hub.setStrength(it) }, valueRange = 0f..0.8f)
+        Slider(hub.strength, { hub.applyStrength(it) }, valueRange = 0f..0.8f)
         Text("Icônes visibles dans la roue", color = Color.White)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             listOf(5, 7, 9).forEach { c ->
-                Tap({ hub.setWheelCount(c) }, Modifier.width(72.dp), RoundedCornerShape(12.dp),
+                Tap({ hub.applyWheelCount(c) }, Modifier.width(72.dp), RoundedCornerShape(12.dp),
                     if (hub.wheelCount == c) WII_BLUE else Color(0x22FFFFFF)) {
                     Text("$c", color = Color.White, fontWeight = FontWeight.Bold)
                 }
@@ -128,11 +128,11 @@ fun SettingsScreen(hub: Hub, onPickWall: () -> Unit) {
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Tap(onPickWall, bg = Color(0x22FFFFFF)) { Text("Choisir un fond d'écran", color = Color.White, modifier = Modifier.padding(horizontal = 16.dp)) }
-            if (hub.wall != null) Tap({ hub.setWall(null) }, bg = Color(0x22FFFFFF)) { Text("Retirer le fond", color = Color.White, modifier = Modifier.padding(horizontal = 16.dp)) }
+            if (hub.wall != null) Tap({ hub.applyWall(null) }, bg = Color(0x22FFFFFF)) { Text("Retirer le fond", color = Color.White, modifier = Modifier.padding(horizontal = 16.dp)) }
         }
 
         Text("Pendant le jeu", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-        SwitchRow("Stats en direct (RAM, température…)", hub.overlay) { hub.setOverlay(it) }
+        SwitchRow("Stats en direct (RAM, température…)", hub.overlay) { hub.applyOverlay(it) }
         Text("Astuce : appui long sur un jeu pour ses options (favori, couverture…).", color = Color.White.copy(alpha = .6f), fontSize = 12.sp)
     }
 }

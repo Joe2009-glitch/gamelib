@@ -52,7 +52,7 @@ fun Tabs(hub: Hub) {
         .background(if (hub.light) Color(0x14000000) else Color(0x33FFFFFF)).padding(4.dp)) {
         names.forEachIndexed { i, n ->
             val on = hub.tab == i
-            Tap({ hub.setTab(i) }, Modifier.height(44.dp), RoundedCornerShape(22.dp),
+            Tap({ hub.applyTab(i) }, Modifier.height(44.dp), RoundedCornerShape(22.dp),
                 if (on) (if (hub.light) Color.White else Color(0xFFE6EDF5)) else Color.Transparent) {
                 Text(n, color = if (on) Color(0xFF111827) else hub.fg, fontSize = 14.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(horizontal = 16.dp))
@@ -224,7 +224,7 @@ fun MainMenu(hub: Hub) {
                 Spacer(Modifier.height(6.dp))
                 Text("Style", fontSize = 12.sp)
                 listOf("bigpicture" to "Steam", "wheel" to "Roue", "wiicar" to "Wii carrousel", "wiigrid" to "Wii grille").forEach { (k, l) ->
-                    MenuRow((if (hub.layout == k) "✓  " else "○  ") + l) { hub.setLayout(k); hub.mainMenu = false }
+                    MenuRow((if (hub.layout == k) "✓  " else "○  ") + l) { hub.applyLayout(k); hub.mainMenu = false }
                 }
             }
         },
