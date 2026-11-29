@@ -21,31 +21,29 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.*
 import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
+    private val hub by lazy { Hub(this) }
     override fun onCreate(s: Bundle?) {
         super.onCreate(s)
+        requestedOrientation = orientationConst(hub.orient)
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        setContent { MaterialTheme(colorScheme = darkColorScheme()) { App() } }
-        WindowInsetsControllerCompat(window, window.decorView).apply {
-            hide(WindowInsetsCompat.Type.systemBars())
-            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        }
+        setContent { MaterialTheme(colorScheme = darkColorScheme()) { App(hub) } }
+        hub.applyWindow()
     }
-    override fun onResume() { super.onResume(); stopService(Intent(this, StatsService::class.java)) }
+    override fun onResume() { super.onResume(); hub.onReturn() }
 }
 
 @Composable
-fun App() {
+fun App(hub: Hub) {
     val ctx = LocalContext.current
-    val hub = remember { Hub(ctx) }
     LaunchedEffect(hub.games, hub.coverVer) { hub.reload() }
+    LaunchedEffect(Unit) { hub.autoAddNow() }
     BackHandler(hub.screen != "home" || hub.tab != 0) { hub.back() }
     val fr = remember { FocusRequester() }
     LaunchedEffect(hub.screen) { if (hub.screen == "home") runCatching { fr.requestFocus() } }
@@ -63,17 +61,33 @@ fun App() {
             hub.setCover(pkg, uri.toString())
         }
     }
+    val iconPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) hub.createShortcut(uri.toString())
+    }
 
-    Box(Modifier.fillMaxSize().focusRequester(fr).focusable().onPreviewKeyEvent { hub.onKey(it) }) {
-        Backdrop(hub)
-        when (hub.screen) {
-            "add" -> AddScreen(hub)
-            "settings" -> SettingsScreen(hub) { wallPicker.launch(arrayOf("image/*")) }
-            "search" -> SearchScreen(hub)
-            else -> Home(hub)
+    val d = LocalDensity.current
+    CompositionLocalProvider(
+        LocalDensity provides Density(d.density * hub.uiScale, d.fontScale),
+        LocalShowNames provides hub.flag("names"),
+        LocalRound provides hub.flag("round")
+    ) {
+        Box(Modifier.fillMaxSize().focusRequester(fr).focusable().onPreviewKeyEvent { hub.onKey(it) }) {
+            Backdrop(hub)
+            when (hub.screen) {
+                "add" -> AddScreen(hub)
+                "settings" -> SettingsScreen(hub, { wallPicker.launch(arrayOf("image/*")) }, { iconPicker.launch(arrayOf("image/*")) })
+                "search" -> SearchScreen(hub)
+                else -> Home(hub)
+            }
+            hub.menuFor?.let { g -> GameMenu(hub, g) { pkg -> hub.coverFor = pkg; coverPicker.launch(arrayOf("image/*")) } }
+            if (hub.mainMenu) MainMenu(hub)
+            hub.confirmFor?.let { g ->
+                AlertDialog(onDismissRequest = { hub.confirmFor = null },
+                    title = { Text("Lancer ${g.name} ?") },
+                    confirmButton = { TextButton({ hub.confirmFor = null; hub.doLaunch(g) }) { Text("Lancer") } },
+                    dismissButton = { TextButton({ hub.confirmFor = null }) { Text("Annuler") } })
+            }
         }
-        hub.menuFor?.let { g -> GameMenu(hub, g) { pkg -> hub.coverFor = pkg; coverPicker.launch(arrayOf("image/*")) } }
-        if (hub.mainMenu) MainMenu(hub)
     }
 }
 
@@ -106,7 +120,7 @@ fun Home(hub: Hub) {
     Box(Modifier.fillMaxSize()) {
         if (hub.layout == "bigpicture" && hub.loaded) HeroArt(hub)
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-            Box(Modifier.padding(horizontal = 16.dp)) { TopHud(hub, showStatus = !wii) }
+            Box(Modifier.padding(horizontal = 16.dp)) { TopHud(hub, showStatus = !wii && hub.flag("hud_status")) }
             Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp)) {
                 if (hub.loaded) {
                     if (list.isEmpty()) EmptyMsg(hub)
@@ -118,7 +132,7 @@ fun Home(hub: Hub) {
                     }
                 }
             }
-            if (wii) WiiBar(hub) else HintBar(hub)
+            if (wii) WiiBar(hub) else if (hub.flag("hintbar")) HintBar(hub)
         }
     }
 }

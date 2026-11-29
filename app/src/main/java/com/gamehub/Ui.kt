@@ -20,7 +20,10 @@ import androidx.compose.ui.unit.*
 import kotlinx.coroutines.delay
 
 val PANEL = Color(0xFF14171F)
-val WII_BLUE = Color(0xFF3B9AD9)
+var WII_BLUE: Color by mutableStateOf(Color(0xFF3B9AD9))
+val ACCENTS = listOf(Color(0xFF3B9AD9), Color(0xFF22C55E), Color(0xFFEF4444), Color(0xFFF59E0B), Color(0xFFA855F7), Color(0xFFEC4899))
+val LocalShowNames = compositionLocalOf { true }
+val LocalRound = compositionLocalOf { true }
 val WII_TEXT = Color(0xFF334155)
 val GREEN = Color(0xFF7CFC9A)
 val GOLD = Color(0xFFFFD166)
@@ -64,9 +67,10 @@ fun Tabs(hub: Hub) {
 @Composable
 fun StatusText(hub: Hub) {
     val ctx = LocalContext.current
-    var t by remember { mutableStateOf(clock()) }
+    val h12 = hub.flag("clock12")
+    var t by remember { mutableStateOf(clock(h12)) }
     var b by remember { mutableIntStateOf(battery(ctx)) }
-    LaunchedEffect(Unit) { while (true) { t = clock(); b = battery(ctx); delay(20000) } }
+    LaunchedEffect(h12) { while (true) { t = clock(h12); b = battery(ctx); delay(20000) } }
     Text((if (b >= 0) "$b%   " else "") + t, color = hub.fg, fontSize = 15.sp, fontWeight = FontWeight.Medium,
         modifier = Modifier.padding(horizontal = 8.dp))
 }
@@ -131,8 +135,9 @@ fun WiiBar(hub: Hub) {
     val txt = if (dark) Color.White else WII_TEXT
     val btn = if (dark) Color(0xFF1E2630) else Color.White
     val g = hub.visible.getOrNull(hub.cur)
-    var time by remember { mutableStateOf(clock()) }
-    LaunchedEffect(Unit) { while (true) { time = clock(); delay(15000) } }
+    val h12 = hub.flag("clock12")
+    var time by remember { mutableStateOf(clock(h12)) }
+    LaunchedEffect(h12) { while (true) { time = clock(h12); delay(15000) } }
     Box(Modifier.fillMaxWidth().height(92.dp).clip(RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp))
         .background(Brush.verticalGradient(if (dark) listOf(Color(0xFF2B3542), Color(0xFF151B23)) else listOf(Color.White, Color(0xFFD3DBE3))))) {
         Row(Modifier.fillMaxSize().padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -153,7 +158,8 @@ fun WiiBar(hub: Hub) {
 @Composable
 fun Tile(g: Game, w: Dp, h: Dp, focused: Boolean, ring: Color, fav: Boolean, onClick: () -> Unit, onLong: () -> Unit,
          modifier: Modifier = Modifier, showName: Boolean = true) {
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape(if (LocalRound.current) 10.dp else 0.dp)
+    val names = showName && LocalShowNames.current
     Box(modifier.size(w, h).clip(shape)
         .background(Brush.verticalGradient(listOf(g.color, lerp(g.color, Color.Black, .65f))))
         .combinedClickable(onClick = onClick, onLongClick = onLong)
@@ -164,7 +170,7 @@ fun Tile(g: Game, w: Dp, h: Dp, focused: Boolean, ring: Color, fav: Boolean, onC
         } else {
             val s = minOf(w, h)
             Image(g.icon, g.name, Modifier.align(Alignment.Center).size(s * 0.62f).clip(RoundedCornerShape(s * 0.14f)))
-            if (showName) Text(g.name, color = Color.White, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            if (names) Text(g.name, color = Color.White, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center, modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 4.dp, vertical = 5.dp))
         }
         if (fav) Text("★", color = GOLD, fontSize = 14.sp, modifier = Modifier.align(Alignment.TopEnd).padding(5.dp))
