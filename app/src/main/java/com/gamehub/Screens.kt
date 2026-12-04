@@ -186,7 +186,11 @@ fun SettingsScreen(hub: Hub, onPickWall: () -> Unit, onPickIcon: () -> Unit) {
             Chip("Plus joués", hub.sort == "played") { hub.applySort("played") }
         }
         FlagRow(hub, "autoadd", "Ajouter automatiquement les nouveaux jeux détectés")
-        FlagRow(hub, "playtime", "Suivre le temps de jeu (estimation)")
+        FlagRow(hub, "playtime", "Temps de jeu précis (statistiques d'utilisation d'Android)")
+        if (hub.flag("playtime") && !hub.usageOk) {
+            Text("Accès requis : active « GameHub » dans la liste, puis reviens ici.", color = Color.White.copy(alpha = .65f), fontSize = 12.sp)
+            Tap({ hub.openUsageSettings() }, bg = WII_BLUE) { Text("Autoriser l'accès à l'utilisation", color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 18.dp)) }
+        }
 
         Section("Retour sensoriel")
         FlagRow(hub, "haptic", "Vibration légère à la navigation")

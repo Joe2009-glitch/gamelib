@@ -1,7 +1,10 @@
 package com.gamehub
 
 import android.app.Activity
+import android.app.AppOpsManager
 import android.app.NotificationManager
+import android.app.usage.UsageEvents
+import android.app.usage.UsageStatsManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -32,7 +35,15 @@ import kotlinx.coroutines.withContext
 @Stable
 class Hub(val ctx: Context) {
     val store = Store(ctx)
-    init { WII_BLUE = ACCENTS.getOrElse(store.accent) { ACCENTS[0] } }
+    init {
+        WII_BLUE = ACCENTS.getOrElse(store.accent) { ACCENTS[0] }
+        // Ancienne méthode (estimation) abandonnée : on repart de zéro avec les stats d'utilisation Android.
+        if (store.str("ptver", "") != "2") {
+            store.games.forEach { store.putPlayed(it, 0L) }
+            store.syncTs = 0L
+            store.putStr("ptver", "2")
+        }
+    }
     var games by mutableStateOf(store.games)
     var layout by mutableStateOf(store.layout)
     var overlay by mutableStateOf(store.overlay)
@@ -50,6 +61,7 @@ class Hub(val ctx: Context) {
     var ovPos by mutableStateOf(store.str("ovpos", "tl"))
     var ovSize by mutableIntStateOf(store.str("ovsize", "12").toIntOrNull() ?: 12)
     var confirmFor by mutableStateOf<Game?>(null)
+    var usageOk by mutableStateOf(false)
     var favs by mutableStateOf(store.favs)
     var lastMap by mutableStateOf(store.games.associateWith { store.last(it) }.filterValues { it > 0L })
     var playMap by mutableStateOf(store.games.associateWith { store.played(it) }.filterValues { it > 0L })
@@ -157,7 +169,6 @@ class Hub(val ctx: Context) {
         if (launchPkg(ctx, g.pkg)) {
             val t = System.currentTimeMillis()
             store.setLast(g.pkg, t); lastMap = lastMap + (g.pkg to t)
-            store.setPending(g.pkg, t)
         } else {
             if (started) ctx.stopService(Intent(ctx, StatsService::class.java))
             if (dnd) dndOff()
@@ -172,18 +183,60 @@ class Hub(val ctx: Context) {
     fun onReturn() {
         ctx.stopService(Intent(ctx, StatsService::class.java))
         dndOff()
-        val (pkg, t) = store.pending()
-        if (pkg != null && t > 0L) {
-            if (flag("playtime")) {
-                val d = (System.currentTimeMillis() - t).coerceIn(0L, 12L * 3600L * 1000L)
-                if (d >= 15000L) {
-                    val total = store.played(pkg) + d
-                    store.putPlayed(pkg, total); playMap = playMap + (pkg to total)
+        usageOk = hasUsageAccess()
+        if (flag("playtime") && usageOk) syncPlaytime()
+        applyWindow()
+    }
+
+    /* ---------- Temps de jeu précis (statistiques d'utilisation d'Android) ---------- */
+    fun hasUsageAccess(): Boolean = runCatching {
+        val ao = ctx.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+        ao.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, android.os.Process.myUid(), ctx.packageName) == AppOpsManager.MODE_ALLOWED
+    }.getOrDefault(false)
+
+    fun openUsageSettings() {
+        runCatching { ctx.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    }
+
+    fun syncPlaytime() {
+        runCatching {
+            val usm = ctx.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+            val now = System.currentTimeMillis()
+            val set = games.toSet()
+            val from = store.syncTs
+            val updated = playMap.toMutableMap()
+            if (from == 0L) {
+                // Premier calcul : on reprend ce que le système a gardé (quelques mois).
+                val st = usm.queryAndAggregateUsageStats(now - 180L * 86400000L, now)
+                for (pkg in set) {
+                    val t = st[pkg]?.totalTimeInForeground ?: 0L
+                    if (t > 0L) { store.putPlayed(pkg, t); updated[pkg] = t }
+                }
+            } else {
+                // Ensuite : durée réelle au premier plan, jeu par jeu, depuis la dernière synchro.
+                val ev = usm.queryEvents(from, now)
+                val e = UsageEvents.Event()
+                val start = HashMap<String, Long>()
+                val add = HashMap<String, Long>()
+                while (ev.hasNextEvent()) {
+                    ev.getNextEvent(e)
+                    val pkg = e.packageName
+                    if (pkg !in set) continue
+                    when (e.eventType) {
+                        1 -> if (start[pkg] == null) start[pkg] = e.timeStamp
+                        2 -> {
+                            val s = start.remove(pkg)
+                            if (s != null) add[pkg] = (add[pkg] ?: 0L) + (e.timeStamp - s)
+                        }
+                    }
+                }
+                for ((pkg, d) in add) {
+                    if (d > 0L) { val total = store.played(pkg) + d; store.putPlayed(pkg, total); updated[pkg] = total }
                 }
             }
-            store.setPending(null, 0L)
+            store.syncTs = now
+            playMap = updated.filterValues { it > 0L }
         }
-        applyWindow()
     }
 
     fun applyWindow() {
@@ -212,6 +265,7 @@ class Hub(val ctx: Context) {
             "dnd" -> if (v && !ctx.getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted)
                 ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             "autoadd" -> if (v) autoAddNow()
+            "playtime" -> if (v) { usageOk = hasUsageAccess(); if (usageOk) syncPlaytime() else openUsageSettings() }
         }
     }
 
@@ -287,6 +341,7 @@ class Hub(val ctx: Context) {
 
     fun resetStats() {
         games.forEach { store.putPlayed(it, 0L); store.setLast(it, 0L) }
+        store.syncTs = System.currentTimeMillis()
         playMap = emptyMap(); lastMap = emptyMap()
         Toast.makeText(ctx, "Temps de jeu et historique effacés", Toast.LENGTH_SHORT).show()
     }
@@ -331,8 +386,8 @@ class Hub(val ctx: Context) {
         if (screen != "home" || menuFor != null || mainMenu || e.type != KeyEventType.KeyDown) return false
         val n = visible.size
         return when (e.key) {
-            Key.DirectionRight, Key.DirectionDown -> { if (n > 0) select(minOf(cur + 1, n - 1)); true }
-            Key.DirectionLeft, Key.DirectionUp -> { if (n > 0) select(maxOf(cur - 1, 0)); true }
+            Key.DirectionRight, Key.DirectionDown -> { if (n > 0) select(if (layout == "wheel") (cur + 1) % n else minOf(cur + 1, n - 1)); true }
+            Key.DirectionLeft, Key.DirectionUp -> { if (n > 0) select(if (layout == "wheel") (cur - 1 + n) % n else maxOf(cur - 1, 0)); true }
             Key.ButtonA, Key.Enter, Key.DirectionCenter -> { launchCur(); true }
             Key.ButtonB -> { back(); true }
             Key.ButtonX -> { random(); true }

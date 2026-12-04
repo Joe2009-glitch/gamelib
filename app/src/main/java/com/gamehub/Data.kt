@@ -46,6 +46,7 @@ class Store(ctx: Context) {
     fun setPending(pkg: String?, t: Long) { p.edit().putString("pend_pkg", pkg).putLong("pend_t", t).apply() }
     fun dndPrev(): Int = p.getInt("dnd_prev", -1)
     fun putDndPrev(v: Int) { p.edit().putInt("dnd_prev", v).apply() }
+    var syncTs: Long get() = p.getLong("syncts", 0L); set(v) { p.edit().putLong("syncts", v).apply() }
     var accent: Int get() = p.getInt("accent", 0); set(v) { p.edit().putInt("accent", v).apply() }
     var uiScale: Float get() = p.getFloat("uiscale", 1f); set(v) { p.edit().putFloat("uiscale", v).apply() }
     var bright: Float get() = p.getFloat("bright", 0.6f); set(v) { p.edit().putFloat("bright", v).apply() }
